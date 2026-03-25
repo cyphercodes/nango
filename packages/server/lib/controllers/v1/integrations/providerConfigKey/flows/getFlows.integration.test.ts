@@ -124,4 +124,48 @@ describe(`GET ${route}`, () => {
         const scriptListFile = res.json.data.flows.find((value) => value.name === 'list-files');
         expect(scriptListFile).not.toBeUndefined();
     });
+
+    it('should keep renamed templates visible when an older sync with the same model name exists', async () => {
+        const { env, secret } = await seeders.seedAccountEnvAndUser();
+        const config = await seeders.createConfigSeed(env, 'hubspot', 'hubspot');
+        const connection = await seeders.createConnectionSeed({ env, provider: 'hubspot' });
+
+        await seeders.createSyncSeeds({
+            connectionId: connection.id,
+            environment_id: env.id,
+            nango_config_id: config.id!,
+            sync_name: 'users',
+            type: 'sync',
+            models: ['User'],
+            endpoints: [{ group: 'Users', method: 'GET', path: '/users' }]
+        });
+
+        const res = await api.fetch(route, {
+            method: 'GET',
+            query: { env: 'dev' },
+            params: { providerConfigKey: 'hubspot' },
+            token: secret.secret
+        });
+
+        expect(res.res.status).toBe(200);
+        isSuccess(res.json);
+
+        const oldFlow = res.json.data.flows.find((value) => value.name === 'users');
+        const newTemplate = res.json.data.flows.find((value) => value.name === 'sync-users');
+
+        expect(oldFlow).toMatchObject({
+            name: 'users',
+            returns: ['User'],
+            type: 'sync'
+        });
+        expect(newTemplate).not.toBeUndefined();
+        expect(newTemplate).toMatchObject({
+            enabled: false,
+            is_public: true,
+            name: 'sync-users',
+            pre_built: true,
+            returns: ['User'],
+            type: 'sync'
+        });
+    });
 });
